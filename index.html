@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Food Chain AR Experience</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+
+  <!-- A-Frame -->
+  <script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
+
+  <!-- AR.js NFT -->
+  <script src="https://cdn.jsdelivr.net/gh/AR-js-org/AR.js/aframe/build/aframe-ar-nft.js"></script>
+
+  <style>
+    body { margin:0; overflow:hidden; }
+
+    .popup {
+      position: fixed;
+      top: 20px;
+      left: 50%;
+      transform: translateX(-50%) scale(0.85);
+      background: rgba(0,0,0,0.85);
+      color: white;
+      padding: 14px 22px;
+      border-radius: 12px;
+      font-size: 18px;
+      font-weight: 700;
+      opacity: 0;
+      transition: 0.35s ease;
+      z-index: 30;
+      max-width: 90vw;
+      text-align: center;
+    }
+    .popup.show {
+      opacity: 1;
+      transform: translateX(-50%) scale(1);
+    }
+  </style>
+
+  <script>
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+    // ----------------------
+    // POPUP HINT SYSTEM
+    // ----------------------
+    function showHint(text) {
+      const pop = document.getElementById("popup");
+      pop.innerText = text;
+      pop.classList.add("show");
+      setTimeout(() => pop.classList.remove("show"), 2500);
+    }
+
+    // ----------------------
+    // HINT MESSAGES
+    // ----------------------
+    const hintsCorrect = {
+      GRASS: [
+        "Great start! Plants are the base of the food chain.",
+        "Now look for a tiny creature that eats plants."
+      ],
+      ANT: [
+        "Nice! Ants feed on plants. Next comes a small predator.",
+        "Look for something that eats insects."
+      ],
+      GRASSHOPPER: [
+        "Good job! Grasshoppers eat plants — predators come next.",
+        "Try scanning an animal that hunts insects."
+      ],
+      FROG: [
+        "Exactly! Frogs eat insects. Now find their predator.",
+        "Good work! Time to look for something that hunts frogs."
+      ],
+      SNAKE: [
+        "Perfect! Snakes often prey on frogs. One more step!",
+        "Almost there! Now search for the apex predator."
+      ],
+      EAGLE: [
+        "Amazing! Eagles are apex predators — you've reached the top!",
+        "Great job completing the food chain!"
+      ]
+    };
+
+    const hintsWrong = {
+      GRASS: [
+        "Grass is always the first step. Start from here!",
+      ],
+      ANT: [
+        "Ants come after plants. Try scanning grass first.",
+        "Too early! You need the producer before this consumer."
+      ],
+      GRASSHOPPER: [
+        "Grasshoppers appear after grass. Try scanning the plant first.",
+        "Not quite — the food chain must start with grass."
+      ],
+      FROG: [
+        "Frogs eat insects — scan an insect first.",
+        "This comes later. Try scanning ant or grasshopper."
+      ],
+      SNAKE: [
+        "Snakes eat frogs — you're skipping a step.",
+        "Try scanning the frog first!"
+      ],
+      EAGLE: [
+        "This predator is too advanced right now.",
+        "Work your way up from smaller animals first."
+      ]
+    };
+
+    function randomHint(list) {
+      return list[Math.floor(Math.random() * list.length)];
+    }
+
+    // ----------------------
+    // FOOD CHAIN LOGIC
+    // ----------------------
+    let unlocked = {
+      GRASS: false,
+      ANT: false,
+      GRASSHOPPER: false,
+      FROG: false,
+      SNAKE: false,
+      EAGLE: false,
+    };
+
+    function canUnlock(name){
+      if (name === "GRASS") return true;
+      if (name === "ANT") return unlocked.GRASS;
+      if (name === "GRASSHOPPER") return unlocked.GRASS;
+      if (name === "FROG") return unlocked.ANT || unlocked.GRASSHOPPER;
+      if (name === "SNAKE") return unlocked.FROG;
+      if (name === "EAGLE") return unlocked.SNAKE;
+      return false;
+    }
+
+    function handleMarkerScan(name, model){
+      if (canUnlock(name)) {
+        unlocked[name] = true;
+        model.setAttribute("visible", true);
+        showHint(randomHint(hintsCorrect[name]));
+      } else {
+        model.setAttribute("visible", false);
+        showHint(randomHint(hintsWrong[name]));
+      }
+    }
+
+    // ----------------------
+    // GESTURES (same as before)
+    // ----------------------
+    AFRAME.registerComponent('pinch-scale', {
+      schema:{min:{default:0.2}, max:{default:3}},
+      init(){
+        this.active=false; this.startD=0; this.startScale=null;
+        const dist=(a,b)=>Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
+
+        window.addEventListener("touchstart",(e)=>{
+          if(e.touches?.length===2){
+            this.active=true;
+            this.startD=dist(e.touches[0],e.touches[1]);
+            this.startScale={...this.el.getAttribute('scale')};
+          }
+        },{passive:false});
+
+        window.addEventListener("touchmove",(e)=>{
+          if(!this.active||e.touches?.length<2)return;
+          const d=dist(e.touches[0],e.touches[1]);
+          const mult=d/this.startD;
+          const ns={
+            x:clamp(this.startScale.x*mult,this.data.min,this.data.max),
+            y:clamp(this.startScale.y*mult,this.data.min,this.data.max),
+            z:clamp(this.startScale.z*mult,this.data.min,this.data.max),
+          };
+          this.el.setAttribute("scale",ns);
+        },{passive:false});
+
+        window.addEventListener("touchend",()=>this.active=false);
+      }
+    });
+
+    AFRAME.registerComponent('twist-rotate', {
+      schema:{degPerRad:{default:57.29}},
+      init(){
+        this.active=false; this.startA=0; this.startRotY=0;
+        const angle=(a,b)=>Math.atan2(b.clientY-a.clientY,b.clientX-a.clientX);
+
+        window.addEventListener("touchstart",(e)=>{
+          if(e.touches?.length===2){
+            this.active=true;
+            this.startA=angle(e.touches[0],e.touches[1]);
+            this.startRotY=this.el.getAttribute("rotation").y;
+          }
+        });
+
+        window.addEventListener("touchmove",(e)=>{
+          if(!this.active||e.touches?.length<2)return;
+          const a=angle(e.touches[0],e.touches[1]);
+          const delta=(a-this.startA)*this.data.degPerRad;
+          const r=this.el.getAttribute("rotation");
+          this.el.setAttribute("rotation",{x:r.x,y:this.startRotY+delta,z:r.z});
+        });
+
+        window.addEventListener("touchend",()=>this.active=false);
+      }
+    });
+
+    AFRAME.registerComponent('drag-on-plane', {
+      schema:{plane:{type:"selector"},yOffset:{default:0.3},radius:{default:1.2}},
+      init(){
+        this.dragging=false;
+        this.ray=document.querySelector("#ray");
+        this.el.addEventListener("mousedown",()=>this.dragging=true);
+        this.el.addEventListener("touchstart",()=>this.dragging=true);
+        window.addEventListener("mouseup",()=>this.dragging=false);
+        window.addEventListener("touchend",()=>this.dragging=false);
+        window.addEventListener("touchcancel",()=>this.dragging=false);
+        this.el.sceneEl.addEventListener("mousemove",()=>this.update());
+        this.el.sceneEl.addEventListener("touchmove",()=>this.update());
+      },
+      update(){
+        if(!this.dragging)return;
+        const raycaster=this.ray.getObject3D("raycaster");
+        const plane=this.data.plane.getObject3D("mesh");
+        if(!raycaster||!plane)return;
+
+        plane.updateMatrixWorld();
+        const normal=new THREE.Vector3(0,1,0).applyQuaternion(plane.getWorldQuaternion(new THREE.Quaternion()));
+        const point=plane.getWorldPosition(new THREE.Vector3());
+        const pl=new THREE.Plane().setFromNormalAndCoplanarPoint(normal,point);
+
+        const hit=new THREE.Vector3();
+        if(raycaster.ray.intersectPlane(pl,hit)){
+          const local=this.el.parentEl.object3D.worldToLocal(hit.clone());
+          const r=Math.hypot(local.x,local.z);
+          if(r>this.data.radius){
+            const k=this.data.radius/r;
+            local.x*=k; local.z*=k;
+          }
+          this.el.setAttribute("position",`${local.x} ${this.data.yOffset} ${local.z}`);
+        }
+      }
+    });
+
+  </script>
+</head>
+
+<body>
+
+<div id="popup" class="popup">Hint</div>
+
+<a-scene
+  embedded
+  renderer="colorManagement:true; physicallyCorrectLights:true"
+  xr-mode-ui="enabled:false"
+  arjs="sourceType:webcam; trackingMethod:best; debugUIEnabled:false;">
+
+  <a-entity id="ray" cursor="rayOrigin:mouse" raycaster="objects:.raytarget"></a-entity>
+  <a-entity light="type:ambient; intensity:0.8"></a-entity>
+  <a-entity light="type:directional; intensity:0.6" position="0 1 1"></a-entity>
+
+  <!-- ================== GRASS ================== -->
+  <a-nft type="nft" url="GRASS" emitevents="true">
+    <a-plane id="dragGrass" rotation="-90 0 0" width="2" height="2" material="opacity:0"></a-plane>
+    <a-entity id="grassModel"
+              gltf-model="url(models/grass.glb)"
+              scale="3 3 3"
+              position="0 0.4 0"
+              visible="false"
+              class="raytarget"
+              pinch-scale twist-rotate drag-on-plane="plane:#dragGrass">
+    </a-entity>
+  </a-nft>
+
+  <!-- ================== ANT ================== -->
+  <a-nft type="nft" url="ANT" emitevents="true">
+    <a-plane id="dragAnt" rotation="-90 0 0" width="2" height="2" material="opacity:0"></a-plane>
+    <a-entity id="antModel"
+              gltf-model="url(models/ant.glb)"
+              scale="2 2 2"
+              position="0 0.3 0"
+              visible="false"
+              class="raytarget"
+              pinch-scale twist-rotate drag-on-plane="plane:#dragAnt">
+    </a-entity>
+  </a-nft>
+
+  <!-- ================== GRASSHOPPER ================== -->
+  <a-nft type="nft" url="GRASSHOPPER" emitevents="true">
+    <a-plane id="dragHopper" rotation="-90 0 0" width="2" height="2" material="opacity:0"></a-plane>
+    <a-entity id="grasshopperModel"
+              gltf-model="url(models/grasshopper.glb)"
+              scale="1.7 1.7 1.7"
+              position="0 0.3 0"
+              rotation="0 180 0"
+              visible="false"
+              class="raytarget"
+              pinch-scale twist-rotate drag-on-plane="plane:#dragHopper">
+    </a-entity>
+  </a-nft>
+
+  <!-- ================== FROG ================== -->
+  <a-nft type="nft" url="FROG" emitevents="true">
+    <a-plane id="dragFrog" rotation="-90 0 0" width="2" height="2" material="opacity:0"></a-plane>
+    <a-entity id="frogModel"
+              gltf-model="url(models/frog.glb)"
+              scale="2 2 2"
+              position="0 0.3 0"
+              rotation="180 0 0"
+              visible="false"
+              class="raytarget"
+              pinch-scale twist-rotate drag-on-plane="plane:#dragFrog">
+    </a-entity>
+  </a-nft>
+
+  <!-- ================== SNAKE ================== -->
+  <a-nft type="nft" url="SNAKE" emitevents="true">
+    <a-plane id="dragSnake" rotation="-90 0 0" width="2" height="2" material="opacity:0"></a-plane>
+    <a-entity id="snakeModel"
+              gltf-model="url(models/snake.glb)"
+              scale="2.2 2.2 2.2"
+              position="0 0.3 0"
+              visible="false"
+              class="raytarget"
+              pinch-scale twist-rotate drag-on-plane="plane:#dragSnake">
+    </a-entity>
+  </a-nft>
+
+  <!-- ================== EAGLE ================== -->
+  <a-nft type="nft" url="EAGLE" emitevents="true">
+    <a-plane id="dragEagle" rotation="-90 0 0" width="2" height="2" material="opacity:0"></a-plane>
+    <a-entity id="eagleModel"
+              gltf-model="url(models/eagle.glb)"
+              scale="2.5 2.5 2.5"
+              position="0 0.3 0"
+              rotation="90 0 0"
+              visible="false"
+              class="raytarget"
+              pinch-scale twist-rotate drag-on-plane="plane:#dragEagle">
+    </a-entity>
+  </a-nft>
+
+  <a-entity camera></a-entity>
+
+</a-scene>
+
+<script>
+  const modelRefs = {
+    GRASS: document.getElementById("grassModel"),
+    ANT: document.getElementById("antModel"),
+    GRASSHOPPER: document.getElementById("grasshopperModel"),
+    FROG: document.getElementById("frogModel"),
+    SNAKE: document.getElementById("snakeModel"),
+    EAGLE: document.getElementById("eagleModel"),
+  };
+
+  document.querySelectorAll("a-nft").forEach(marker => {
+    marker.addEventListener("markerFound", () => {
+      const name = marker.getAttribute("url");
+      handleMarkerScan(name, modelRefs[name]);
+    });
+  });
+</script>
+
+</body>
+</html>
